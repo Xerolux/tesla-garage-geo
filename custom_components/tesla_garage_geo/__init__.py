@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
+from importlib import import_module
 from pathlib import Path
 from uuid import uuid4
 
 import aiohttp
-from homeassistant.components.camera import async_get_image
 from homeassistant.const import Platform
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -87,8 +87,13 @@ class TeslaGarageGeoCoordinator(DataUpdateCoordinator):
         self.started = dt_util.utcnow()
 
     async def image(self):
+        camera = await self.hass.async_add_executor_job(
+            import_module, "homeassistant.components.camera"
+        )
         return (
-            await async_get_image(self.hass, self.cfg["camera_entity"], timeout=5)
+            await camera.async_get_image(
+                self.hass, self.cfg["camera_entity"], timeout=5
+            )
         ).content
 
     async def store(self, folder, label, content):

@@ -310,3 +310,19 @@ def test_translated_forms():
             assert set(labels[section]["step"][step]["data"]) == set(
                 map(str, form(initial).schema)
             )
+
+
+def test_camera_import(rig):
+    c, _, _, _ = rig
+    c.cfg["camera_entity"] = "camera.gate"
+
+    async def executor(func, *args):
+        return func(*args)
+
+    c.hass.async_add_executor_job = executor
+    with patch(
+        "homeassistant.components.camera.async_get_image", new_callable=AsyncMock
+    ) as get_image:
+        get_image.return_value = NS(content=b"frame")
+        assert asyncio.run(c.image()) == b"frame"
+        get_image.assert_awaited_once_with(c.hass, "camera.gate", timeout=5)
