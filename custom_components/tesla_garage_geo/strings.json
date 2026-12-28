@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tesla Garage Geo",
+        "description": "Konfiguriere die automatische Garagentor-Steuerung basierend auf GPS. Für Frigate Vehicle-Detection den entsprechenden Binary-Sensor als Blockier-Sensor auswählen.",
+        "data": {
+          "source": "GPS-Quelle",
+          "gps_entity": "GPS / Device Tracker Entity",
+          "cover_entity": "Garagentor (Cover)",
+          "home_lat": "Home Breitengrad (optional)",
+          "home_lon": "Home Längengrad (optional)",
+          "radius": "Radius (Meter)",
+          "open_radius": "Öffnen-Radius (optional, für Hysterese)",
+          "close_radius": "Schließen-Radius (optional)",
+          "open_delay": "Verzögerung beim Öffnen (Sekunden)",
+          "close_delay": "Verzögerung beim Schließen (Sekunden)",
+          "time_start": "Nur öffnen ab (optional)",
+          "time_end": "Nur öffnen bis (optional)",
+          "require_moving": "Nur wenn Auto sich bewegt",
+          "auto_control": "Automatisch steuern",
+          "camera_entity": "Kamera (optional, für Snapshot)",
+          "blocking_sensor": "Blockier-Sensor (z. B. Frigate Vehicle)",
+          "snapshot_on_close": "Snapshot vor dem Schließen"
+        }
+      }
+    }
+  }
+}

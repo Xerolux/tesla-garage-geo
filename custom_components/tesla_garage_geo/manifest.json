@@ -1,0 +1,12 @@
+{
+  "domain": "tesla_garage_geo",
+  "name": "Tesla Garage Geo",
+  "codeowners": ["@Xerolux"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Xerolux/tesla-garage-geo",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Xerolux/tesla-garage-geo/issues",
+  "requirements": ["aiohttp"],
+  "version": "0.1.0"
+}
