@@ -95,7 +95,7 @@ Diesen Endpoint in der Integration als **Detection Endpoint** eintragen.
 Vollständig automatisch ist schwierig und fehleranfällig. Praktische Ansätze:
 
 ### A) Active Learning (empfohlen)
-- Integration speichert bei unsicheren Fällen automatisch ein Bild
+- Bei aktiviertem Active Learning mit Erkennungsdienst speichert die Integration bei unsicheren Fällen automatisch ein Bild
 - Du labelst nur die schwierigen Fälle nach
 - Modell wird periodisch neu trainiert
 
@@ -120,8 +120,8 @@ Du kannst gleichzeitig nutzen:
 - GPS (Haupt-Trigger)
 - Frigate Binary-Sensor (Sicherheit)
 - Externer HTTP-Endpoint mit eigenem YOLO (Sicherheit)
-- Kennzeichen-Entity (zusätzlicher Öffnungs-Trigger)
-- Option „Alle müssen frei sein“ (AND) oder Standard (OR)
+- Kennzeichen-Entity (zusätzliche Bestätigung bei GPS-Ankunft)
+- Alle konfigurierten Prüfungen müssen vor dem Schließen freigeben.
 
 ## 7. Nächste Schritte
 

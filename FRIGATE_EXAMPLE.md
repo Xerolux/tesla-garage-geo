@@ -167,9 +167,9 @@ In der Integration:
 
 ### Ergebnis
 
-- GPS löst Öffnen/Schließen aus
+- GPS-Grenzübertritte lösen nach Bestätigung zunächst simulierte Entscheidungen aus
 - Frigate (auf Coral) blockiert das Schließen, solange ein Fahrzeug erkannt wird
-- Active Learning speichert unsichere Fälle für das nächste Training
+- Active Learning mit separatem Detection-Endpoint speichert unsichere Fälle für das nächste Training
 
 ## 8. Workflow wiederholen
 

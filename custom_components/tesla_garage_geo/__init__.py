@@ -1,360 +1,323 @@
-"""Tesla Garage Geo integration."""
+"""GPS garage coordinator."""
+
 from __future__ import annotations
 
 import logging
-import math
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from uuid import uuid4
 
 import aiohttp
-
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.camera import async_get_image
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .const import (
-    CONF_ACTIVE_LEARNING,
-    CONF_ALLOWED_PLATES,
-    CONF_AUTO_CONTROL,
-    CONF_BLOCKING_SENSOR,
-    CONF_CAMERA_ENTITY,
-    CONF_CLOSE_DELAY,
-    CONF_CLOSE_RADIUS,
-    CONF_COVER_ENTITY,
-    CONF_DETECTION_ENDPOINT,
-    CONF_DETECTION_THRESHOLD,
-    CONF_GPS_ENTITY,
-    CONF_HOME_LAT,
-    CONF_HOME_LON,
-    CONF_LICENSE_PLATE_ENTITY,
-    CONF_OPEN_DELAY,
-    CONF_OPEN_RADIUS,
-    CONF_RADIUS,
-    CONF_REQUIRE_ALL_CLEAR,
-    CONF_REQUIRE_MOVING,
-    CONF_SNAPSHOT_ON_CLOSE,
-    CONF_TIME_END,
-    CONF_TIME_START,
-    CONF_UNCERTAIN_HIGH,
-    CONF_UNCERTAIN_LOW,
-    DOMAIN,
-)
+from .const import DOMAIN
+from .motion import Journey, distance, in_window
 
 _LOGGER = logging.getLogger(__name__)
-
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SWITCH]
-
-TRAINING_DIR = Path("/config/tesla_garage_geo/training")
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SWITCH, Platform.SENSOR]
 
 
-def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculate the great circle distance in meters between two points."""
-    r = 6371000
-    phi1 = math.radians(lat1)
-    phi2 = math.radians(lat2)
-    dphi = math.radians(lat2 - lat1)
-    dlambda = math.radians(lon2 - lon1)
-    a = math.sin(dphi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(dlambda / 2) ** 2
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return r * c
-
-
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up Tesla Garage Geo from a config entry."""
+async def async_setup_entry(hass, entry):
+    entries = hass.data.setdefault(DOMAIN, {})
     coordinator = TeslaGarageGeoCoordinator(hass, entry)
     await coordinator.async_config_entry_first_refresh()
+    entries[entry.entry_id] = coordinator
 
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    async def save(call):
+        targets = [
+            c
+            for c in entries.values()
+            if call.data.get("cover", c.cfg["cover_entity"]) == c.cfg["cover_entity"]
+        ]
+        if len(targets) != 1:
+            raise ValueError("Select exactly one garage cover")
+        await targets[0].save_training_image(call.data.get("label", "unlabeled"))
 
-    async def handle_save_training_image(call: ServiceCall) -> None:
-        label = call.data.get("label", "unlabeled")
-        await coordinator.save_training_image(label)
-
-    hass.services.async_register(DOMAIN, "save_training_image", handle_save_training_image)
-
+    if not hass.services.has_service(DOMAIN, "save_training_image"):
+        hass.services.async_register(DOMAIN, "save_training_image", save)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
+async def async_unload_entry(hass, entry):
+    entries = hass.data[DOMAIN]
+    coordinator = entries[entry.entry_id]
+    coordinator.reset()
+    coordinator.active = False
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        coordinator.active = True
+        return False
+    entries.pop(entry.entry_id)
+    if not entries:
         hass.services.async_remove(DOMAIN, "save_training_image")
-    return unload_ok
+    return True
+
+
+def write_image(folder, label, content):
+    folder.mkdir(parents=True, exist_ok=True)
+    label = "".join(c if c.isalnum() or c in "-_" else "_" for c in label)[:64]
+    (folder / f"{label}_{uuid4().hex}.jpg").write_bytes(content)
 
 
 class TeslaGarageGeoCoordinator(DataUpdateCoordinator):
-    """Coordinator for Tesla Garage Geo."""
-
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass, entry):
         super().__init__(
             hass,
             _LOGGER,
             name=DOMAIN,
             update_interval=timedelta(seconds=10),
+            config_entry=entry,
         )
         self.entry = entry
-        self.hass = hass
-        self._open_since: datetime | None = None
-        self._close_since: datetime | None = None
-        self._last_near: bool | None = None
-        self._session: aiohttp.ClientSession | None = None
+        self.cfg = dict(entry.options or entry.data)
+        self.enabled = entry.data.get("auto_control", True)
+        self.active = True
+        self.generation = 0
+        self.last = "initial"
+        self.used_plate = None
+        self.reset()
 
-    async def _get_session(self) -> aiohttp.ClientSession:
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
-        return self._session
+    def reset(self):
+        self.generation += 1
+        self.journeys = {}
+        self.started = dt_util.utcnow()
 
-    def _get_home_coords(self) -> tuple[float, float] | None:
-        data = self.entry.data
-        lat = data.get(CONF_HOME_LAT)
-        lon = data.get(CONF_HOME_LON)
-        if lat is not None and lon is not None:
-            return float(lat), float(lon)
-        zone = self.hass.states.get("zone.home")
-        if zone and zone.attributes.get("latitude") and zone.attributes.get("longitude"):
-            return float(zone.attributes["latitude"]), float(zone.attributes["longitude"])
-        return None
+    async def image(self):
+        return (
+            await async_get_image(self.hass, self.cfg["camera_entity"], timeout=5)
+        ).content
 
-    def _get_current_position(self) -> tuple[float, float] | None:
-        gps_entity = self.entry.data.get(CONF_GPS_ENTITY)
-        if not gps_entity:
-            return None
-        state = self.hass.states.get(gps_entity)
-        if not state or state.state in ("unknown", "unavailable"):
-            return None
-        attrs = state.attributes
-        lat = attrs.get("latitude")
-        lon = attrs.get("longitude")
-        if lat is not None and lon is not None:
-            return float(lat), float(lon)
-        return None
+    async def store(self, folder, label, content):
+        path = Path(self.hass.config.path(DOMAIN, folder))
+        await self.hass.async_add_executor_job(write_image, path, label, content)
 
-    def _is_moving(self) -> bool:
-        if not self.entry.data.get(CONF_REQUIRE_MOVING, False):
+    async def save_training_image(self, label):
+        await self.store("training", label, await self.image())
+
+    async def check_camera(self, data):
+        cfg = self.cfg
+        endpoint = cfg.get("detection_endpoint")
+        snapshot = cfg.get("camera_entity") and cfg.get("snapshot_on_close", True)
+        if not (endpoint or snapshot):
             return True
-        gps_entity = self.entry.data.get(CONF_GPS_ENTITY)
-        state = self.hass.states.get(gps_entity)
-        if not state:
+        try:
+            content = await self.image()
+            if not content:
+                return False
+            if snapshot:
+                await self.store("snapshots", "close", content)
+            if not endpoint:
+                return True
+            form = aiohttp.FormData()
+            form.add_field(
+                "image", content, filename="snapshot.jpg", content_type="image/jpeg"
+            )
+            async with async_get_clientsession(self.hass).post(
+                endpoint,
+                data=form,
+                timeout=aiohttp.ClientTimeout(total=5),
+                allow_redirects=False,
+            ) as response:
+                if response.status != 200:
+                    return False
+                result = await response.json()
+            detected = result["vehicle_detected"]
+            score = result["confidence"]
+            if (
+                type(detected) is not bool
+                or type(score) not in (int, float)
+                or not 0 <= score <= 1
+            ):
+                return False
+            data["endpoint_confidence"] = score
+            uncertain = (
+                cfg.get("uncertain_low", 0.35)
+                <= score
+                <= cfg.get("uncertain_high", 0.75)
+            )
+            if uncertain and cfg.get("active_learning", False):
+                await self.store("training", f"uncertain_{score:.2f}", content)
+            return (
+                not detected
+                and not uncertain
+                and score < cfg.get("detection_threshold", 0.6)
+            )
+        except Exception as err:  # noqa: BLE001 - any camera failure vetoes closing
+            _LOGGER.warning("Garage camera check failed (%s)", type(err).__name__)
             return False
-        speed = state.attributes.get("speed")
-        if speed is not None:
-            try:
-                return float(speed) > 1.0
-            except (TypeError, ValueError):
-                pass
-        return state.state not in ("home", "not_home", "unknown", "unavailable")
 
-    def _in_time_window(self) -> bool:
-        start = self.entry.data.get(CONF_TIME_START)
-        end = self.entry.data.get(CONF_TIME_END)
-        if not start or not end:
-            return True
-        now = dt_util.now().time()
-        return start <= now <= end
-
-    def _is_blocked_by_sensor(self) -> bool:
-        sensor = self.entry.data.get(CONF_BLOCKING_SENSOR)
+    def blocked_sensor(self):
+        sensor = self.cfg.get("blocking_sensor")
         if not sensor:
             return False
         state = self.hass.states.get(sensor)
-        if not state or state.state in ("unknown", "unavailable"):
-            return False
-        return state.state == "on"
+        return not state or state.state != "off"
 
-    async def _get_camera_image_bytes(self) -> bytes | None:
-        camera = self.entry.data.get(CONF_CAMERA_ENTITY)
-        if not camera:
-            return None
-        try:
-            tmp_path = f"/tmp/tesla_garage_geo_{dt_util.now().strftime('%Y%m%d_%H%M%S')}.jpg"
-            await self.hass.services.async_call(
-                "camera",
-                "snapshot",
-                {"entity_id": camera, "filename": tmp_path},
-                blocking=True,
-            )
-            path = Path(tmp_path)
-            if path.exists():
-                data = path.read_bytes()
-                path.unlink(missing_ok=True)
-                return data
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Failed to get camera image: %s", err)
-        return None
-
-    async def _query_detection_endpoint(self) -> dict[str, Any] | None:
-        """Query the detection endpoint and return the raw result."""
-        endpoint = self.entry.data.get(CONF_DETECTION_ENDPOINT)
-        if not endpoint:
-            return None
-
-        image_bytes = await self._get_camera_image_bytes()
-        if not image_bytes:
-            return None
-
-        try:
-            session = await self._get_session()
-            data = aiohttp.FormData()
-            data.add_field("image", image_bytes, filename="snapshot.jpg", content_type="image/jpeg")
-            async with session.post(
-                endpoint,
-                data=data,
-                timeout=aiohttp.ClientTimeout(total=15),
-            ) as resp:
-                if resp.status != 200:
-                    return None
-                return await resp.json()
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("Detection endpoint failed: %s", err)
-            return None
-
-    async def _is_blocked_by_endpoint(self) -> tuple[bool, float | None]:
-        """Return (blocked, confidence). Also triggers active learning if enabled."""
-        result = await self._query_detection_endpoint()
-        if not result:
-            return False, None
-
-        detected = bool(result.get("vehicle_detected", False))
-        confidence = float(result.get("confidence", 0.0))
-        threshold = float(self.entry.data.get(CONF_DETECTION_THRESHOLD, 0.6))
-
-        blocked = detected and confidence >= threshold
-
-        # Active Learning: save uncertain cases
-        if self.entry.data.get(CONF_ACTIVE_LEARNING, True):
-            low = float(self.entry.data.get(CONF_UNCERTAIN_LOW, 0.35))
-            high = float(self.entry.data.get(CONF_UNCERTAIN_HIGH, 0.75))
-            if low <= confidence <= high:
-                await self.save_training_image(f"uncertain_{confidence:.2f}")
-
-        return blocked, confidence
-
-    def _license_plate_triggers_open(self) -> bool:
-        plate_entity = self.entry.data.get(CONF_LICENSE_PLATE_ENTITY)
-        allowed_raw = self.entry.data.get(CONF_ALLOWED_PLATES, "")
-        if not plate_entity or not allowed_raw:
-            return False
-        state = self.hass.states.get(plate_entity)
-        if not state or not state.state or state.state in ("unknown", "unavailable", ""):
-            return False
-        allowed = {p.strip().upper() for p in allowed_raw.splitlines() if p.strip()}
-        return state.state.strip().upper() in allowed
-
-    async def save_training_image(self, label: str) -> None:
-        """Save current camera snapshot for training."""
-        image_bytes = await self._get_camera_image_bytes()
-        if not image_bytes:
-            _LOGGER.warning("No camera image available for training")
-            return
-
-        TRAINING_DIR.mkdir(parents=True, exist_ok=True)
-        safe_label = "".join(c if c.isalnum() or c in "-_." else "_" for c in label)
-        filename = TRAINING_DIR / f"{safe_label}_{dt_util.now().strftime('%Y%m%d_%H%M%S')}.jpg"
-        filename.write_bytes(image_bytes)
-        _LOGGER.info("Training image saved: %s", filename)
-
-    async def _take_snapshot(self) -> None:
-        camera = self.entry.data.get(CONF_CAMERA_ENTITY)
-        if not camera or not self.entry.data.get(CONF_SNAPSHOT_ON_CLOSE, True):
-            return
-        filename = f"/config/www/tesla_garage_geo/snapshot_{dt_util.now().strftime('%Y%m%d_%H%M%S')}.jpg"
-        Path(filename).parent.mkdir(parents=True, exist_ok=True)
-        try:
-            await self.hass.services.async_call(
-                "camera",
-                "snapshot",
-                {"entity_id": camera, "filename": filename},
-                blocking=False,
-            )
-            _LOGGER.info("Snapshot saved to %s", filename)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Failed to take snapshot: %s", err)
-
-    async def _async_update_data(self) -> dict[str, Any]:
-        home = self._get_home_coords()
-        pos = self._get_current_position()
-
-        if not home or not pos:
-            return {"near_home": False, "distance": None, "error": "missing_coords"}
-
-        distance = haversine(pos[0], pos[1], home[0], home[1])
-
-        radius = float(self.entry.data.get(CONF_RADIUS, 30))
-        open_radius = float(self.entry.data.get(CONF_OPEN_RADIUS) or radius)
-        close_radius = float(self.entry.data.get(CONF_CLOSE_RADIUS) or radius + 10)
-
-        currently_near = distance <= open_radius
-        if self._last_near is True and distance <= close_radius:
-            currently_near = True
-        elif self._last_near is False and distance > open_radius:
-            currently_near = False
-        self._last_near = currently_near
-
-        now = dt_util.utcnow()
-        should_open = False
-        should_close = False
-
-        blocked_sensor = self._is_blocked_by_sensor()
-        blocked_endpoint, endpoint_confidence = await self._is_blocked_by_endpoint()
-        require_all = self.entry.data.get(CONF_REQUIRE_ALL_CLEAR, False)
-
-        if require_all:
-            blocked = blocked_sensor and blocked_endpoint
-        else:
-            blocked = blocked_sensor or blocked_endpoint
-
-        plate_open = self._license_plate_triggers_open()
-
-        if currently_near or plate_open:
-            self._close_since = None
-            if self._open_since is None:
-                self._open_since = now
-            open_delay = timedelta(seconds=int(self.entry.data.get(CONF_OPEN_DELAY, 5)))
-            if now - self._open_since >= open_delay and self._in_time_window():
-                if plate_open or (self._is_moving() and currently_near):
-                    should_open = True
-        else:
-            self._open_since = None
-            if self._close_since is None:
-                self._close_since = now
-            close_delay = timedelta(seconds=int(self.entry.data.get(CONF_CLOSE_DELAY, 10)))
-            if now - self._close_since >= close_delay and not blocked:
-                should_close = True
-
-        if self.entry.data.get(CONF_AUTO_CONTROL, True):
-            cover_entity = self.entry.data.get(CONF_COVER_ENTITY)
-            if cover_entity:
-                cover_state = self.hass.states.get(cover_entity)
-                if should_open and cover_state and cover_state.state == "closed":
-                    await self.hass.services.async_call(
-                        "cover", "open_cover", {"entity_id": cover_entity}, blocking=False
-                    )
-                    _LOGGER.info("Opening garage door (distance=%.1fm, plate=%s)", distance, plate_open)
-                elif should_close and cover_state and cover_state.state == "open":
-                    await self._take_snapshot()
-                    await self.hass.services.async_call(
-                        "cover", "close_cover", {"entity_id": cover_entity}, blocking=False
-                    )
-                    _LOGGER.info(
-                        "Closing garage door (distance=%.1fm, blocked=%s)",
-                        distance,
-                        blocked,
-                    )
-
-        return {
-            "near_home": currently_near,
-            "distance": round(distance, 1),
-            "should_open": should_open,
-            "should_close": should_close,
-            "blocked": blocked,
-            "blocked_sensor": blocked_sensor,
-            "blocked_endpoint": blocked_endpoint,
-            "endpoint_confidence": endpoint_confidence,
-            "plate_open": plate_open,
+    def plate_ok(self, now):
+        entity = self.cfg.get("license_plate_entity")
+        allowed = {
+            s.strip().upper()
+            for s in self.cfg.get("allowed_plates", "").splitlines()
+            if s.strip()
         }
+        if not entity and not allowed:
+            return True
+        state = self.hass.states.get(entity) if entity else None
+        return bool(
+            state
+            and state.state not in ("unknown", "unavailable")
+            and state.state.strip().upper() in allowed
+            and state.last_changed != self.used_plate
+            and state.last_changed > self.started
+            and 0 <= (now - state.last_changed).total_seconds() <= 30
+        )
+
+    def evaluate(self, data, now, gate):
+        cfg = self.cfg
+        home = (cfg.get("home_lat"), cfg.get("home_lon"))
+        if home == (None, None):
+            attrs = self.hass.states.get("zone.home").attributes
+            home = attrs["latitude"], attrs["longitude"]
+        actions = set()
+        readings = []
+        states = {}
+        all_outside = True
+        inner = cfg.get("open_radius") or cfg.get("radius", 30)
+        outer = cfg.get("close_radius") or inner + 10
+        for entity in dict.fromkeys(
+            [cfg["gps_entity"], *cfg.get("additional_trackers", [])]
+        ):
+            state = states[entity] = self.hass.states.get(entity)
+            if (
+                not state
+                or state.state in ("unknown", "unavailable")
+                or state.last_updated < self.started
+                or not 0 <= (now - state.last_updated).total_seconds() <= 60
+            ):
+                raise ValueError("stale tracker")
+            attrs = state.attributes
+            meters = distance(home, (attrs["latitude"], attrs["longitude"]))
+            journey = self.journeys.setdefault(entity, Journey())
+            action = journey.observe(
+                meters,
+                float(attrs["gps_accuracy"]),
+                state.last_updated,
+                now,
+                gate.last_changed,
+                cfg,
+                attrs.get("speed", 0),
+            )
+            all_outside &= meters - float(attrs["gps_accuracy"]) > outer
+            if action:
+                actions.add(action)
+            readings.append((meters, journey))
+        meters, closest = min(readings, key=lambda x: x[0])
+        zones = [j.near for _, j in readings]
+        near = True if True in zones else None if None in zones else False
+        data.update(
+            distance=round(meters, 1),
+            direction=closest.direction,
+            near_home=near,
+            reason=next(
+                (j.reason for _, j in readings if j.reason != "steady"), "steady"
+            ),
+        )
+        if "open" in actions:
+            return "open", states
+        if "close" in actions:
+            if near is False and all_outside:
+                return "close", states
+            data["reason"] = "other_vehicle_or_unknown"
+        return None, states
+
+    async def _async_update_data(self):
+        cfg = self.cfg
+        data = {
+            "near_home": None,
+            "blocked_sensor": self.blocked_sensor(),
+            "simulation": cfg.get("simulation", True),
+            "last_decision": self.last,
+        }
+        data["blocked"] = data["blocked_sensor"]
+
+        def finish(reason):
+            data["reason"] = reason
+            if reason not in ("steady", "baseline", "awaiting_confirmation"):
+                self.last = data["last_decision"] = reason
+            return data
+
+        cover = cfg["cover_entity"]
+        gate = self.hass.states.get(cover)
+        if not self.active or not self.enabled:
+            self.reset()
+            return finish("disabled")
+        if not gate or gate.state not in ("closed", "open"):
+            self.reset()
+            return finish("gate_not_ready")
+        now = dt_util.utcnow()
+        try:
+            action, states = self.evaluate(data, now, gate)
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            self.journeys.clear()
+            return finish("invalid_or_stale_gps")
+        if not action:
+            return finish(data["reason"])
+        if gate.state != ("closed" if action == "open" else "open"):
+            return finish("already_in_position")
+        generation = self.generation
+        if action == "close":
+            if not (cfg.get("blocking_sensor") or cfg.get("detection_endpoint")):
+                data["blocked"] = True
+                return finish("no_safety_check")
+            if data["blocked_sensor"]:
+                return finish("sensor_blocked_or_unknown")
+            if not await self.check_camera(data):
+                data.update(blocked=True, blocked_endpoint=True)
+                return finish("camera_blocked_or_unknown")
+            if self.blocked_sensor():
+                data.update(blocked=True, blocked_sensor=True)
+                return finish("sensor_blocked_or_unknown")
+        else:
+            if not in_window(
+                dt_util.now().time(), cfg.get("time_start"), cfg.get("time_end")
+            ):
+                return finish("outside_window")
+            if not self.plate_ok(now):
+                return finish("plate_missing_or_stale")
+        if generation != self.generation or not self.enabled or not self.active:
+            return finish("cancelled")
+        if self.hass.states.get(cover) is not gate or any(
+            self.hass.states.get(k) is not v
+            or (dt_util.utcnow() - v.last_updated).total_seconds() > 60
+            for k, v in states.items()
+        ):
+            return finish("inputs_changed")
+        if action == "open" and cfg.get("license_plate_entity"):
+            self.used_plate = self.hass.states.get(
+                cfg["license_plate_entity"]
+            ).last_changed
+        data["should_" + action] = True
+        if data["simulation"]:
+            return finish("would_" + action)
+        try:
+            await self.hass.services.async_call(
+                "cover", action + "_cover", {"entity_id": cover}, blocking=True
+            )
+        except Exception:
+            _LOGGER.exception("Garage command failed")
+            return finish("command_failed")
+        if service := cfg.get("notify_service"):
+            payload = {"message": f"{cover} – {action}_cover"}
+            if camera := cfg.get("camera_entity"):
+                payload["data"] = {"image": f"/api/camera_proxy/{camera}"}
+            try:
+                await self.hass.services.async_call(
+                    "notify", service, payload, blocking=False
+                )
+            except Exception:  # noqa: BLE001 - never retry a door command for a notification
+                _LOGGER.warning("Garage notification failed")
+        return finish("requested_" + action)

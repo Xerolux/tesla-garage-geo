@@ -1,74 +1,40 @@
 # Tesla Garage Geo
 
-HACS Custom Integration für automatisches Öffnen und Schließen des Garagentors basierend auf der GPS-Position des Tesla (TeslaLogger, Tessie oder generischer Device Tracker).
+Home-Assistant-Integration für ein GPS-gesteuertes Garagentor. Ein Eintrag verwaltet ein Tor und einen oder mehrere Tracker. TeslaLogger, Tessie und andere Quellen funktionieren, wenn ihre HA-Entitäten die unten genannten Attribute liefern.
 
-**Empfohlener Detection-Weg: Frigate + Google Coral**
+**Testversion 0.2.0b1 · Simulation ist voreingestellt, auch nach einem Update von 0.1.0.** In der Simulation sendet die Integration keine Torbefehle und keine Benachrichtigungen. Konfigurierte Kameras, Bildspeicherung und die Übertragung zum Erkennungsdienst bleiben aktiv.
 
-## Dokumentation
+## Installation und erste Fahrt
 
-- [FRIGATE_EXAMPLE.md](FRIGATE_EXAMPLE.md) – Komplettes Beispiel: Bilder sammeln → trainieren → Coral → Frigate → Integration
-- [CORAL_OPTIMIZATION.md](CORAL_OPTIMIZATION.md) – Coral TPU Optimierung im Detail
-- [TRAINING.md](TRAINING.md) – Allgemeine Trainingsanleitung (alle Varianten)
+1. In HACS das [Repository](https://github.com/Xerolux/tesla-garage-geo) als benutzerdefinierte Integration hinzufügen, installieren und Home Assistant neu starten. Für lokale Tests den Ordner `custom_components/tesla_garage_geo` in den entsprechenden Konfigurationsordner kopieren.
+2. Unter Einstellungen → Geräte & Dienste → Integration hinzufügen nach Tesla Garage Geo suchen. Pro Tor einen Eintrag anlegen. Weitere Fahrzeuge am selben Tor über „Weitere GPS-Entitäten“ hinzufügen.
+3. Automatik und Simulation eingeschaltet lassen. Zu Hause und außerhalb starten, jeweils eine Ankunft und Abfahrt beobachten. Der Sensor für die letzte Entscheidung sollte einmal `would_open` bzw. `would_close` melden. Die Simulation bewegt das Tor nicht. Um Schließen zu simulieren, muss das Cover bereits offen gemeldet sein.
+4. Über „Konfigurieren“ lassen sich Parameter ändern. Vor dem Abschalten der Simulation die unten genannten Ausfallfälle prüfen. Der Automatikschalter bleibt nach einem Neustart in seiner letzten Stellung. Ausschalten verwirft ausstehende Aktionen. Ein bereits ausgelöster Motorlauf wird dadurch nicht gestoppt.
 
-## Features
+Die Integration setzt einen für den Betrieb geeigneten Torantrieb mit eigenständigen Schutzeinrichtungen voraus. Lichtschranke, Hinderniserkennung und manuelle Bedienung müssen unabhängig funktionieren. Frigate und GPS sind zusätzliche Entscheidungshilfen.
 
-- Auswahl der GPS-Quelle (TeslaLogger / Tessie / Device Tracker)
-- Auswahl des Cover-Entities (Garagentor)
-- Konfigurierbarer Radius mit Hysterese (Open-/Close-Radius)
-- Separate Zeitverzögerungen für Ankunft und Abfahrt
-- Optionale Zeitfenster
-- Optional: nur wenn das Auto sich bewegt
-- Enable/Disable-Schalter
-- Binary Sensor „Near Garage“ mit Distanz- und Status-Attributen
-- **Kamera-Snapshots** vor dem Schließen
-- **Blockier-Sensor** (ideal für Frigate Vehicle-Detection)
-- **Externer Detection-Endpoint** (eigenes YOLO o. ä.)
-- **Active Learning**: unsichere Erkennungen werden automatisch als Trainingsbilder gespeichert
-- **Kennzeichen-Unterstützung** als zusätzlicher Öffnungs-Trigger
-- Service zum manuellen Speichern von Trainingsbildern
+## Wie die Entscheidung fällt
 
-## Frigate + Google Coral (empfohlen)
+- Alle 10 Sekunden prüft die Integration die HA-Zustände. Nach Start, Reaktivierung oder Datenverlust legt die erste eindeutige Position nur den Ausgangszustand fest. Eine geparkte Position löst keine wiederholten Befehle aus.
+- Jeder Tracker braucht `latitude`, `longitude` und `gps_accuracy` in Metern. HA muss seinen Zustand innerhalb der letzten 60 Sekunden aktualisiert haben. Das ist kein Nachweis für das Alter des GPS-Fixes beim Anbieter. Schlafende oder selten aktualisierte Tracker können die gesamte Automatik dieses Tors aussetzen.
+- Innen gilt Distanz plus Genauigkeitsradius ≤ Öffnungsradius (Standard 30 m). Außen gilt Distanz minus Genauigkeitsradius > Schließradius (Standard Öffnungsradius plus 10 m). Dazwischen bleibt die bisherige Zone erhalten. Die Genauigkeit muss kleiner als der Innenradius sein.
+- Nach dem Wechsel ist eine weitere HA-Aktualisierung auf derselben Seite erforderlich. Standardverzögerung 5 s bei Ankunft und 10 s bei Abfahrt. Auch bei 0 s bleibt die Bestätigung erforderlich. Der optionale Bewegungsfilter verlangt beim Wechsel `speed > 1` in der Einheit der Quelle.
+- Öffnen erfordert ein geschlossenes Tor. Das optionale Zeitfenster gilt auch über Mitternacht. Bei konfiguriertem Kennzeichen muss der Sensor seit dem Start innerhalb der letzten 30 s auf einen erlaubten Wert gewechselt haben. Eine Meldung wird nur einmal genutzt. Ein Kennzeichen allein öffnet nie.
+- Schließen erfordert ein offenes Tor, alle Fahrzeuge eindeutig außerhalb und mindestens einen Blockiersensor oder Erkennungsdienst. Alle konfigurierten Prüfungen müssen freigeben. Die alte Einstellung `require_all_clear` entfällt. Änderungen am Tor während der Wartezeit und fehlgeschlagene Prüfungen verwerfen den Versuch. Es gibt keinen automatischen Wiederholungsversuch.
+- Distanz und Richtung beziehen sich auf das nächste Fahrzeug. „Near Garage“ zeigt den gemeinsamen Zustand und das Attribut `reason`. Beispiele sind `baseline` (Ausgangslage), `awaiting_confirmation`, `invalid_or_stale_gps`, `sensor_blocked_or_unknown` und `camera_blocked_or_unknown`. `requested_open` und `requested_close` bestätigen den Dienstaufruf. Die tatsächliche Bewegung lässt sich am Cover prüfen.
 
-Siehe [FRIGATE_EXAMPLE.md](FRIGATE_EXAMPLE.md) für den vollständigen Ablauf.
+## Kamera, Frigate und Benachrichtigungen
 
-Kurzversion:
-1. Bilder mit dem Service `tesla_garage_geo.save_training_image` sammeln
-2. Modell trainieren (320×320, ReLU6 für Coral)
-3. Für Edge TPU kompilieren
-4. In Frigate einbinden
-5. Frigate-Binary-Sensor als Blockier-Sensor in der Integration wählen
+Als Blockiersensor eignet sich ein gemeinsamer Binärsensor für Fahrzeuge, Personen und Tiere im Torbereich. Nur `off` gibt frei. Der Sensor muss bei Ausfall seiner Quellen ebenfalls ausfallen oder blockieren. Ein fälschlich stehen gebliebenes `off` erkennt die Integration nicht.
 
-## Installation
+Ein optionaler externer Dienst erhält vor einem Schließversuch ein Kamerabild als Multipart-Feld `image`. Nur einen vertrauenswürdigen Dienst verwenden. Erwartet wird HTTP 200 mit z. B. `{"vehicle_detected": false, "confidence": 0.0}`. Der Zahlenwert von 0 bis 1 bezeichnet den Fahrzeugverdacht. Erkennung, unsicherer Bereich, überschrittener oder erreichter Grenzwert, Timeout und ungültige Antworten verhindern das Schließen.
 
-1. HACS → Integrationen → Custom Repositories → diese Repo-URL hinzufügen (Category: Integration)
-2. Installieren und Home Assistant neu starten
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → „Tesla Garage Geo“
+- Bilder liegen unter `/config/tesla_garage_geo/snapshots/` und `/config/tesla_garage_geo/training/`. Keine automatische Löschung. Alte Aufnahmen unter `/config/www/` bleiben beim Update unverändert.
+- Active Learning speichert bei aktiviertem Erkennungsdienst das tatsächlich analysierte unsichere Bild. Manuelle Aufnahmen über `tesla_garage_geo.save_training_image` brauchen bei mehreren Toren das Feld `cover`.
+- Optional den Dienstnamen z. B. `mobile_app_mein_handy` angeben. Nach dem Torbefehl erhält dieser Dienst eine Nachricht mit Kamera-Proxy-Link, sofern eine Kamera konfiguriert ist. Bildanzeige hängt vom Client und dessen HA-Zugriff ab.
 
-## Konfiguration
+Weitere Hinweise zu [Frigate](FRIGATE_EXAMPLE.md), [Training](TRAINING.md) und [Coral](CORAL_OPTIMIZATION.md).
 
-Im Config-Flow:
+## Tests
 
-- GPS-Entity
-- Cover-Entity
-- Home-Koordinaten (oder Zone Home)
-- Radius, Delays, Zeitfenster
-- Optional: Kamera
-- Optional: Blockier-Sensor (Frigate)
-- Optional: Detection-Endpoint + Schwellen
-- Optional: Active Learning aktivieren + Unsicher-Bereich
-- Optional: Kennzeichen-Entity + erlaubte Kennzeichen
-
-## Hinweise
-
-- Distanzberechnung per Haversine.
-- Snapshot-Pfad: `/config/www/tesla_garage_geo/`
-- Training-Bilder: `/config/tesla_garage_geo/training/`
-
-## Roadmap
-
-- Echte Bild-Upload-Optimierungen
-- Weitere Öffnungs-Trigger
-- Translations (de/en)
-- Automatische Modell-Update-Hinweise
-
-Feedback und PRs willkommen!
+In einer isolierten Python-3.14-Umgebung mit Home Assistant 2026.11.0 und pytest `python -m pytest -q` ausführen. Die Tests verwenden simulierte Geräte und eine lokale HA-Zustandsverwaltung. Für den Feldtest zusätzlich GPS-Ausfall, Frigate-Ausfall, manuelle Bedienung, Neustart und gleichzeitige Fahrten im Simulationsmodus prüfen.

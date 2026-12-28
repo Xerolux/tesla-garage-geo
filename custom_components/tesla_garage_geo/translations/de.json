@@ -1,0 +1,84 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tesla Garage Geo",
+        "description": "Zuerst in Simulation testen. Kamera und Bildversand bleiben aktiv. Zum Schließen muss mindestens eine Prüfung konfiguriert sein. Alle Prüfungen müssen freigeben.",
+        "data": {
+          "source": "GPS-Quelle",
+          "gps_entity": "GPS-Entität",
+          "cover_entity": "Garagentor",
+          "home_lat": "Breitengrad",
+          "home_lon": "Längengrad",
+          "radius": "Radius (m)",
+          "open_radius": "Öffnungsradius (m)",
+          "close_radius": "Schließradius (m)",
+          "open_delay": "Öffnungsverzögerung (s)",
+          "close_delay": "Schließverzögerung (s)",
+          "time_start": "Öffnen ab",
+          "time_end": "Öffnen bis",
+          "require_moving": "Bewegung beim Grenzübertritt verlangen (speed > 1)",
+          "auto_control": "Automatik aktiv",
+          "camera_entity": "Kamera",
+          "blocking_sensor": "Blockiersensor (nur aus gibt frei)",
+          "snapshot_on_close": "Bild vor Schließversuch speichern",
+          "detection_endpoint": "Erkennungs-URL (sendet Kamerabilder)",
+          "detection_threshold": "Grenzwert für Fahrzeugerkennung",
+          "simulation": "Simulation ohne Torbefehle",
+          "additional_trackers": "Weitere GPS-Entitäten",
+          "notify_service": "Benachrichtigungsdienst ohne notify.",
+          "active_learning": "Unsichere Bilder zum Training speichern",
+          "uncertain_low": "Unsicherheit ab",
+          "uncertain_high": "Unsicherheit bis",
+          "license_plate_entity": "Kennzeichensensor zur Bestätigung",
+          "allowed_plates": "Erlaubte Kennzeichen (eins pro Zeile)"
+        }
+      }
+    },
+    "error": {
+      "invalid_settings": "Tor beibehalten. Radien und Schwellen aufsteigend wählen. Koordinaten, Zeiten und Kennzeichen paarweise angeben. Erkennungs-URL benötigt Kamera. Dienstnamen ohne notify. eingeben."
+    },
+    "abort": {
+      "already_configured": "Dieses Tor ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tesla Garage Geo",
+        "description": "Zuerst in Simulation testen. Kamera und Bildversand bleiben aktiv. Zum Schließen muss mindestens eine Prüfung konfiguriert sein. Alle Prüfungen müssen freigeben.",
+        "data": {
+          "source": "GPS-Quelle",
+          "gps_entity": "GPS-Entität",
+          "cover_entity": "Garagentor",
+          "home_lat": "Breitengrad",
+          "home_lon": "Längengrad",
+          "radius": "Radius (m)",
+          "open_radius": "Öffnungsradius (m)",
+          "close_radius": "Schließradius (m)",
+          "open_delay": "Öffnungsverzögerung (s)",
+          "close_delay": "Schließverzögerung (s)",
+          "time_start": "Öffnen ab",
+          "time_end": "Öffnen bis",
+          "require_moving": "Bewegung beim Grenzübertritt verlangen (speed > 1)",
+          "camera_entity": "Kamera",
+          "blocking_sensor": "Blockiersensor (nur aus gibt frei)",
+          "snapshot_on_close": "Bild vor Schließversuch speichern",
+          "detection_endpoint": "Erkennungs-URL (sendet Kamerabilder)",
+          "detection_threshold": "Grenzwert für Fahrzeugerkennung",
+          "simulation": "Simulation ohne Torbefehle",
+          "additional_trackers": "Weitere GPS-Entitäten",
+          "notify_service": "Benachrichtigungsdienst ohne notify.",
+          "active_learning": "Unsichere Bilder zum Training speichern",
+          "uncertain_low": "Unsicherheit ab",
+          "uncertain_high": "Unsicherheit bis",
+          "license_plate_entity": "Kennzeichensensor zur Bestätigung",
+          "allowed_plates": "Erlaubte Kennzeichen (eins pro Zeile)"
+        }
+      }
+    },
+    "error": {
+      "invalid_settings": "Tor beibehalten. Radien und Schwellen aufsteigend wählen. Koordinaten, Zeiten und Kennzeichen paarweise angeben. Erkennungs-URL benötigt Kamera. Dienstnamen ohne notify. eingeben."
+    }
+  }
+}

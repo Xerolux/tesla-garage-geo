@@ -23,14 +23,13 @@ CONF_BLOCKING_SENSOR = "blocking_sensor"
 CONF_SNAPSHOT_ON_CLOSE = "snapshot_on_close"
 CONF_DETECTION_ENDPOINT = "detection_endpoint"
 CONF_DETECTION_THRESHOLD = "detection_threshold"
-CONF_REQUIRE_ALL_CLEAR = "require_all_clear"
 
 # Active Learning
 CONF_ACTIVE_LEARNING = "active_learning"
 CONF_UNCERTAIN_LOW = "uncertain_low"
 CONF_UNCERTAIN_HIGH = "uncertain_high"
 
-# Future: License plate
+# License plate
 CONF_LICENSE_PLATE_ENTITY = "license_plate_entity"
 CONF_ALLOWED_PLATES = "allowed_plates"
 

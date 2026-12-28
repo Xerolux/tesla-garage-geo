@@ -3,27 +3,82 @@
     "step": {
       "user": {
         "title": "Tesla Garage Geo",
-        "description": "Konfiguriere die automatische Garagentor-Steuerung basierend auf GPS. Für Frigate Vehicle-Detection den entsprechenden Binary-Sensor als Blockier-Sensor auswählen.",
+        "description": "Test in simulation first. Camera capture and image transfer remain active. Closing requires at least one check and clearance from every configured check.",
         "data": {
-          "source": "GPS-Quelle",
-          "gps_entity": "GPS / Device Tracker Entity",
-          "cover_entity": "Garagentor (Cover)",
-          "home_lat": "Home Breitengrad (optional)",
-          "home_lon": "Home Längengrad (optional)",
-          "radius": "Radius (Meter)",
-          "open_radius": "Öffnen-Radius (optional, für Hysterese)",
-          "close_radius": "Schließen-Radius (optional)",
-          "open_delay": "Verzögerung beim Öffnen (Sekunden)",
-          "close_delay": "Verzögerung beim Schließen (Sekunden)",
-          "time_start": "Nur öffnen ab (optional)",
-          "time_end": "Nur öffnen bis (optional)",
-          "require_moving": "Nur wenn Auto sich bewegt",
-          "auto_control": "Automatisch steuern",
-          "camera_entity": "Kamera (optional, für Snapshot)",
-          "blocking_sensor": "Blockier-Sensor (z. B. Frigate Vehicle)",
-          "snapshot_on_close": "Snapshot vor dem Schließen"
+          "source": "GPS source",
+          "gps_entity": "GPS entity",
+          "cover_entity": "Garage door",
+          "home_lat": "Latitude",
+          "home_lon": "Longitude",
+          "radius": "Radius (m)",
+          "open_radius": "Opening radius (m)",
+          "close_radius": "Closing radius (m)",
+          "open_delay": "Opening delay (s)",
+          "close_delay": "Closing delay (s)",
+          "time_start": "Open from",
+          "time_end": "Open until",
+          "require_moving": "Require motion at crossing (speed > 1)",
+          "auto_control": "Automatic control",
+          "camera_entity": "Camera",
+          "blocking_sensor": "Blocking sensor (only off permits closing)",
+          "snapshot_on_close": "Save image before closing attempt",
+          "detection_endpoint": "Detection URL (sends camera images)",
+          "detection_threshold": "Vehicle detection threshold",
+          "simulation": "Simulation without door commands",
+          "additional_trackers": "Additional GPS entities",
+          "notify_service": "Notification service without notify.",
+          "active_learning": "Save uncertain images for training",
+          "uncertain_low": "Uncertainty lower limit",
+          "uncertain_high": "Uncertainty upper limit",
+          "license_plate_entity": "Plate sensor for confirmation",
+          "allowed_plates": "Allowed plates (one per line)"
         }
       }
+    },
+    "error": {
+      "invalid_settings": "Keep the same cover. Use increasing radii and thresholds. Pair coordinates, times and plate settings. Detection requires a camera. Omit the notify. prefix."
+    },
+    "abort": {
+      "already_configured": "Door already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tesla Garage Geo",
+        "description": "Test in simulation first. Camera capture and image transfer remain active. Closing requires at least one check and clearance from every configured check.",
+        "data": {
+          "source": "GPS source",
+          "gps_entity": "GPS entity",
+          "cover_entity": "Garage door",
+          "home_lat": "Latitude",
+          "home_lon": "Longitude",
+          "radius": "Radius (m)",
+          "open_radius": "Opening radius (m)",
+          "close_radius": "Closing radius (m)",
+          "open_delay": "Opening delay (s)",
+          "close_delay": "Closing delay (s)",
+          "time_start": "Open from",
+          "time_end": "Open until",
+          "require_moving": "Require motion at crossing (speed > 1)",
+          "camera_entity": "Camera",
+          "blocking_sensor": "Blocking sensor (only off permits closing)",
+          "snapshot_on_close": "Save image before closing attempt",
+          "detection_endpoint": "Detection URL (sends camera images)",
+          "detection_threshold": "Vehicle detection threshold",
+          "simulation": "Simulation without door commands",
+          "additional_trackers": "Additional GPS entities",
+          "notify_service": "Notification service without notify.",
+          "active_learning": "Save uncertain images for training",
+          "uncertain_low": "Uncertainty lower limit",
+          "uncertain_high": "Uncertainty upper limit",
+          "license_plate_entity": "Plate sensor for confirmation",
+          "allowed_plates": "Allowed plates (one per line)"
+        }
+      }
+    },
+    "error": {
+      "invalid_settings": "Keep the same cover. Use increasing radii and thresholds. Pair coordinates, times and plate settings. Detection requires a camera. Omit the notify. prefix."
     }
   }
 }

@@ -1,33 +1,37 @@
-"""Switch for enabling/disabling auto control."""
+"""Persistent control switch."""
+
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN, CONF_AUTO_CONTROL
+from .const import DOMAIN
 
 
-async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities):
-    async_add_entities([TeslaGarageGeoSwitch(hass, entry)])
+async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities([TeslaGarageGeoSwitch(hass.data[DOMAIN][entry.entry_id], entry)])
 
 
 class TeslaGarageGeoSwitch(SwitchEntity):
-    """Enable/disable automatic garage control."""
+    _attr_should_poll = False
 
-    def __init__(self, hass, entry):
-        self.hass = hass
+    def __init__(self, coordinator, entry):
+        self.coordinator = coordinator
         self._entry = entry
-        self._attr_name = "Tesla Garage Auto Control"
+        self._attr_name = f"{entry.title} Auto Control"
         self._attr_unique_id = f"{entry.entry_id}_auto_control"
-        self._is_on = entry.data.get(CONF_AUTO_CONTROL, True)
 
     @property
-    def is_on(self) -> bool:
-        return self._is_on
+    def is_on(self):
+        return self.coordinator.enabled
+
+    def _set(self, enabled):
+        self.coordinator.enabled = enabled
+        self.coordinator.reset()
+        self.hass.config_entries.async_update_entry(
+            self._entry, data={**self._entry.data, "auto_control": enabled}
+        )
+        self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs):
-        self._is_on = True
-        self.async_write_ha_state()
+        self._set(True)
 
     async def async_turn_off(self, **kwargs):
-        self._is_on = False
-        self.async_write_ha_state()
+        self._set(False)

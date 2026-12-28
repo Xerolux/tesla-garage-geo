@@ -2,6 +2,12 @@ save_training_image:
   name: Save Training Image
   description: Save the current camera snapshot with a label for later model training.
   fields:
+    cover:
+      name: Garage door
+      description: Required when several garages are configured.
+      selector:
+        entity:
+          domain: cover
     label:
       name: Label
       description: Label for the image (e.g. vehicle_present, clear, partial)

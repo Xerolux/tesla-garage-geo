@@ -66,7 +66,7 @@ edgetpu_compiler best_int8.tflite -o .
 
 ## Active Learning + Coral
 
-Die Tesla-Garage-Geo-Integration speichert unsichere Fälle automatisch unter:
+Bei aktiviertem Active Learning mit Erkennungsdienst speichert die Integration unsichere Fälle unter
 
 ```
 /config/tesla_garage_geo/training/
