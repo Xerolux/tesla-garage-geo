@@ -6,7 +6,7 @@
 pip install ultralytics
 ```
 
-Optional für Coral-Export:
+Optional für Coral:
 - Edge TPU Compiler (`edgetpu_compiler`)
 
 ## Dataset-Struktur
@@ -33,7 +33,7 @@ names:
   0: vehicle
 ```
 
-## Training starten
+## Training + optimierter TFLite-Export
 
 ```bash
 python train_garage_model.py \
@@ -46,21 +46,40 @@ python train_garage_model.py \
   --export-tflite
 ```
 
-## Nach dem Training
+### Was der optimierte Export macht
 
-1. Beste Gewichte liegen unter `runs/detect/garage_coral/weights/best.pt`
-2. Bei `--export-tflite` entsteht eine `*_int8.tflite`
-3. Für Coral kompilieren:
+- INT8-Quantisierung mit Kalibrierungsbildern aus `data.yaml`
+- NMS bleibt auf der CPU (besser für Edge TPU)
+- `simplify=True` für weniger unsupported Ops
+- Ausgabe bereit für `edgetpu_compiler`
+
+## Nach dem Export
 
 ```bash
-edgetpu_compiler best_int8.tflite -o .
+edgetpu_compiler runs/detect/garage_coral/weights/best_int8.tflite -o .
 ```
 
-4. Die `*_edgetpu.tflite` in Frigate einbinden (siehe `FRIGATE_EXAMPLE.md`)
+Die entstandene `*_edgetpu.tflite` in Frigate einbinden:
 
-## Tipps
+```yaml
+model:
+  model_type: yolo-generic
+  width: 320
+  height: 320
+  path: /config/models/best_int8_edgetpu.tflite
+  labelmap_path: /config/models/labels.txt
+```
 
-- 320×320 ist der empfohlene Kompromiss für Coral
-- Für bessere Coral-Kompatibilität später ReLU6-Aktivierung erwägen
-- Mit Active-Learning-Bildern aus `/config/tesla_garage_geo/training/` nachtrainieren
-- Starte mit einem kleinen Modell (`yolo11n` / `yolov8n`) und erhöhe nur bei Bedarf
+## Weitere Optimierungen für Coral
+
+| Maßnahme | Wirkung |
+|----------|---------|
+| Nur 1 Klasse (`vehicle`) | Weniger Post-Processing, schnellere Inference |
+| 320×320 | Guter Speed/Accuracy-Kompromiss |
+| ReLU6 statt SiLU | Bessere INT8-Quantisierung |
+| Enges Zone-Setup in Frigate | Weniger unnötige Detections |
+| Gute Kalibrierungsbilder | Stabilere INT8-Genauigkeit |
+
+## Active Learning nutzen
+
+Bilder aus `/config/tesla_garage_geo/training/` in das Dataset aufnehmen und mit dem Skript nachtrainieren.
