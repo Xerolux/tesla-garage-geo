@@ -5,6 +5,12 @@
     "@Xerolux"
   ],
   "config_flow": true,
+  "categories": [
+    "cover",
+    "sensor",
+    "binary_sensor",
+    "switch"
+  ],
   "dependencies": [],
   "documentation": "https://github.com/Xerolux/tesla-garage-geo",
   "iot_class": "local_polling",
