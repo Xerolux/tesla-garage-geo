@@ -5,6 +5,7 @@
     "@Xerolux"
   ],
   "config_flow": true,
+  "categories": ["security_safety.locks_access", "vehicles_transport.cars_evs"],
   "dependencies": [],
   "documentation": "https://github.com/Xerolux/tesla-garage-geo",
   "iot_class": "local_polling",
