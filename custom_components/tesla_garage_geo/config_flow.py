@@ -93,7 +93,7 @@ class TeslaGarageGeoOptionsFlow(config_entries.OptionsFlowWithReload):
 
 
 def valid(cfg):
-    inner = cfg.get("open_radius") or cfg["radius"]
+    inner = cfg.get("open_radius") or cfg.get("radius", DEFAULT_RADIUS)
     service = cfg.get("notify_service", "")
     return (
         cfg.get("close_radius", inner + 10) > inner
