@@ -235,8 +235,12 @@ def test_forms():
             {"time_start": "12:00"},
             {"detection_endpoint": "http://example.invalid"},
             {"allowed_plates": "ABC"},
+            {"notify_service": "mobile-app"},
         ):
             assert not valid({**cfg, **bad})
+        # Entries saved without the legacy radius key must not crash validation
+        bare = {k: v for k, v in cfg.items() if k != "radius"}
+        assert valid(bare) == valid({**bare, "open_radius": 25})
     assert in_window(time(1), "22:00", "05:00")
     assert not in_window(time(12), "22:00", "05:00")
 
