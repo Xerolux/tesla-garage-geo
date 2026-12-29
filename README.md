@@ -21,7 +21,7 @@
 
 Home Assistant integration for a GPS-controlled garage door. One entry manages one door and one or more trackers. TeslaLogger, Tessie and other sources work if their HA entities provide the attributes described below.
 
-**Test version 0.2.0b1 · Simulation is the default, including after an update from 0.1.0.** In simulation the integration sends no door commands and no notifications. Configured cameras, image storage and the transfer to the detection service remain active.
+**Test version 0.2.0b2 · Simulation is the default, including after an update from 0.1.0.** In simulation the integration sends no door commands and no notifications. Configured cameras, image storage and the transfer to the detection service remain active.
 
 ## Installation and first drive
 

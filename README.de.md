@@ -20,7 +20,7 @@
 
 Home-Assistant-Integration für ein GPS-gesteuertes Garagentor. Ein Eintrag verwaltet ein Tor und einen oder mehrere Tracker. TeslaLogger, Tessie und andere Quellen funktionieren, wenn ihre HA-Entitäten die unten genannten Attribute liefern.
 
-**Testversion 0.2.0b1 · Simulation ist voreingestellt, auch nach einem Update von 0.1.0.** In der Simulation sendet die Integration keine Torbefehle und keine Benachrichtigungen. Konfigurierte Kameras, Bildspeicherung und die Übertragung zum Erkennungsdienst bleiben aktiv.
+**Testversion 0.2.0b2 · Simulation ist voreingestellt, auch nach einem Update von 0.1.0.** In der Simulation sendet die Integration keine Torbefehle und keine Benachrichtigungen. Konfigurierte Kameras, Bildspeicherung und die Übertragung zum Erkennungsdienst bleiben aktiv.
 
 ## Installation und erste Fahrt
 
